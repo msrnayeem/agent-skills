@@ -17,6 +17,27 @@ orchestral/music-box underscore), and clean serif or pill-card typography.
 For visual templates, safe zones, color/font specs, image-generation prompts, and
 audio targets, read [templates-and-style.md](./references/templates-and-style.md).
 
+## Variation Rule (No Two Videos Alike)
+
+Never produce consecutive Shorts with the same template, color palette, narrator
+voice, pacing, or transition pattern. Vary at least **4 dimensions** per video:
+
+- **Template**: Rotate across `fullbleed-montage`, `letterbox-teaser`, and `mood-edit`.
+- **Theme (`--theme`)**: Rotate across `apothecary`, `midnight-rain`,
+  `autumn-hearth`, `winter-nordic`, `emerald-library`, or leave `--theme random`
+  (default) so color grade and typography palettes differ automatically.
+- **Motion & Transitions**: Leave `--transition random` (default) so camera
+  moves (`push-in`, `pull-out`, `pan-left`, `pan-right`, `pan-up`, `pan-down`)
+  and transitions (`dissolve`, `smoothleft`, `smoothright`, `smoothup`,
+  `smoothdown`, `radial`, `fadeblack`, `fade`) shuffle uniquely per video.
+- **Voice & Delivery**: Alternate expressive narrator voices (e.g.
+  `en-US-AvaMultilingualNeural`, `en-US-EmmaMultilingualNeural`,
+  `en-GB-SoniaNeural`, `en-US-BrianMultilingualNeural`) and pure-ASMR
+  non-narrated episodes.
+- **Story Structure & Shot Count**: Vary between 2, 3, 4, or 5 scenes, 15s vs
+  22–32s pacing, and different hooks (second-person immersion, folklore
+  mystery, POV study teaser, atmospheric mood question).
+
 ## Workflow
 
 ### 1. Define Concept & Pick a Template

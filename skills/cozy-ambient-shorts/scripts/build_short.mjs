@@ -29,8 +29,10 @@ Options:
   --cta <text>            Bottom CTA text for letterbox-teaser (default: "FULL VIDEO ON THE CHANNEL")
   --watermark <text>      Optional bottom channel watermark
   --duration <sec>        Target duration in seconds (default: 15)
-  --transition <type>     fade | dissolve | smoothleft | smoothup | cycle (default: cycle)
+  --theme <name>          apothecary | midnight-rain | autumn-hearth | winter-nordic | emerald-library | random (default: random)
+  --transition <type>     fade | dissolve | smoothleft | smoothup | cycle | random (default: random)
   --animate <mode>        none | glow | rain | all (default: all for images)
+  --seed <num>            Optional integer seed for reproducible motion/transition variation
   --resolution <WxH>      Output resolution (default: 1080x1920)
   --fps <num>             Output frame rate (default: 24)
   --output <file>         Output .mp4 file path (required)
@@ -51,8 +53,10 @@ function parseArgs(argv) {
     cta: "FULL VIDEO ON THE CHANNEL",
     watermark: "",
     duration: 15,
-    transition: "cycle",
+    theme: "random",
+    transition: "random",
     animate: "all",
+    seed: null,
     resolution: "1080x1920",
     fps: 24,
     output: "",
@@ -90,10 +94,14 @@ function parseArgs(argv) {
       args.watermark = argv[++i];
     } else if (tok === "--duration") {
       args.duration = Number(argv[++i]);
+    } else if (tok === "--theme") {
+      args.theme = argv[++i];
     } else if (tok === "--transition") {
       args.transition = argv[++i];
     } else if (tok === "--animate") {
       args.animate = argv[++i];
+    } else if (tok === "--seed") {
+      args.seed = Number(argv[++i]);
     } else if (tok === "--resolution") {
       args.resolution = argv[++i];
     } else if (tok === "--fps") {
@@ -157,6 +165,80 @@ function probeHasAudio(filePath) {
   return Boolean((res.stdout || "").trim());
 }
 
+const THEMES = {
+  apothecary: {
+    grade: "colorbalance=rs=0.04:gs=0.01:bs=-0.03,eq=contrast=1.03:saturation=1.06:brightness=0.01,vignette=PI/5",
+    pillBg: "#D9A7C7@0.92",
+    pillFg: "white",
+    subBg: "#F7EAD9@0.95",
+    subFg: "#2B1B17",
+    barTitle: "#EBD9B4",
+    barSub: "#D6C3A0",
+  },
+  "midnight-rain": {
+    grade: "colorbalance=rs=-0.04:gs=0.00:bs=0.07:rm=-0.02:bm=0.04,eq=contrast=1.05:saturation=0.96:brightness=-0.02,vignette=PI/4",
+    pillBg: "#2C3E57@0.90",
+    pillFg: "#F4EFE6",
+    subBg: "#E6D5B8@0.94",
+    subFg: "#1A222E",
+    barTitle: "#E8D8B5",
+    barSub: "#B8C7D9",
+  },
+  "autumn-hearth": {
+    grade: "colorbalance=rs=0.08:gs=0.03:bs=-0.06:rm=0.05:bm=-0.04,eq=contrast=1.05:saturation=1.10:brightness=-0.01,vignette=PI/4",
+    pillBg: "#9E472A@0.92",
+    pillFg: "#FFF5E8",
+    subBg: "#F3DEC0@0.95",
+    subFg: "#2E170F",
+    barTitle: "#F2C98A",
+    barSub: "#DFB88C",
+  },
+  "winter-nordic": {
+    grade: "colorbalance=rs=-0.03:gs=0.02:bs=0.06,eq=contrast=1.04:saturation=0.92:brightness=0.01,vignette=PI/5",
+    pillBg: "#4B657A@0.90",
+    pillFg: "#F7FAFC",
+    subBg: "#EAF0F6@0.94",
+    subFg: "#1B2936",
+    barTitle: "#E6EEF5",
+    barSub: "#B9CADA",
+  },
+  "emerald-library": {
+    grade: "colorbalance=rs=-0.02:gs=0.04:bs=-0.02:rm=0.02,eq=contrast=1.05:saturation=1.04:brightness=-0.02,vignette=PI/4",
+    pillBg: "#234235@0.92",
+    pillFg: "#F3E5C2",
+    subBg: "#EFE3C6@0.95",
+    subFg: "#1B2B23",
+    barTitle: "#EBD9B4",
+    barSub: "#C5D4C8",
+  },
+};
+
+function makeRng(seed) {
+  let s = (seed >>> 0) || 1;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function hashString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function shuffleWith(arr, rng) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 function buildCommand(args) {
   const validTemplates = new Set(["fullbleed-montage", "letterbox-teaser", "mood-edit"]);
   if (!validTemplates.has(args.template)) {
@@ -187,6 +269,33 @@ function buildCommand(args) {
   const serifBold = findFont(["georgiab.ttf", "georgia.ttf", "pala.ttf", "times.ttf"]);
   const serifReg = findFont(["georgia.ttf", "pala.ttf", "times.ttf"]);
   const sansFont = findFont(["seguisb.ttf", "segoeui.ttf", "arial.ttf"]);
+
+  const seed =
+    Number.isFinite(args.seed) && args.seed !== null
+      ? args.seed
+      : hashString(`${args.output}:${args.title}:${Date.now()}`);
+  const rng = makeRng(seed);
+
+  const themeNames = Object.keys(THEMES);
+  const resolvedThemeName =
+    args.theme === "random"
+      ? themeNames[Math.floor(rng() * themeNames.length)]
+      : args.theme;
+  if (!THEMES[resolvedThemeName]) {
+    throw new Error(`Invalid --theme '${args.theme}'. Choose: ${themeNames.join(", ")}, or random.`);
+  }
+  const theme = THEMES[resolvedThemeName];
+  args._resolvedTheme = resolvedThemeName;
+  args._resolvedSeed = seed;
+
+  const motionPool = shuffleWith(
+    ["push-in", "pan-right", "pull-out", "pan-left", "pan-up", "pan-down"],
+    rng
+  );
+  const transitionPool = shuffleWith(
+    ["dissolve", "smoothleft", "smoothright", "smoothup", "smoothdown", "fade", "radial", "fadeblack"],
+    rng
+  );
 
   const cmdArgs = ["-y"];
   const filterParts = [];
@@ -251,20 +360,21 @@ function buildCommand(args) {
       // 3x supersampling + varied cinematic camera motion per shot (zero jitter)
       const upW = width * 3;
       const upH = height * 3;
-      const motionMode = idx % 4;
+      const motion = motionPool[idx % motionPool.length];
       let zpExpr;
-      if (motionMode === 0) {
-        // Smooth slow push-in
+      if (motion === "push-in") {
         zpExpr = `z='1+0.12*(on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
-      } else if (motionMode === 1) {
-        // Gentle zoom + slow pan right
-        zpExpr = `z='1.10':x='(iw-iw/zoom)*(0.25+0.5*(on/${frames}))':y='ih/2-(ih/zoom/2)'`;
-      } else if (motionMode === 2) {
-        // Smooth slow pull-out
+      } else if (motion === "pull-out") {
         zpExpr = `z='1.12-0.12*(on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+      } else if (motion === "pan-right") {
+        zpExpr = `z='1.10':x='(iw-iw/zoom)*(0.2+0.6*(on/${frames}))':y='ih/2-(ih/zoom/2)'`;
+      } else if (motion === "pan-left") {
+        zpExpr = `z='1.10':x='(iw-iw/zoom)*(0.8-0.6*(on/${frames}))':y='ih/2-(ih/zoom/2)'`;
+      } else if (motion === "pan-up") {
+        zpExpr = `z='1.10':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(0.75-0.5*(on/${frames}))'`;
       } else {
-        // Gentle zoom + slow pan left
-        zpExpr = `z='1.10':x='(iw-iw/zoom)*(0.75-0.5*(on/${frames}))':y='ih/2-(ih/zoom/2)'`;
+        // pan-down
+        zpExpr = `z='1.10':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(0.25+0.5*(on/${frames}))'`;
       }
       filterParts.push(
         `[${idx}:v]scale=${upW}:${upH}:force_original_aspect_ratio=increase:flags=lanczos,` +
@@ -288,10 +398,12 @@ function buildCommand(args) {
     let offset = segDur - xfadeDur;
     for (let idx = 1; idx < n; idx++) {
       const nxt = `xf${idx}`;
-      const tr =
-        args.transition === "cycle"
-          ? cycleList[(idx - 1) % cycleList.length]
-          : args.transition;
+      let tr = args.transition;
+      if (args.transition === "random") {
+        tr = transitionPool[(idx - 1) % transitionPool.length];
+      } else if (args.transition === "cycle") {
+        tr = cycleList[(idx - 1) % cycleList.length];
+      }
       filterParts.push(
         `[${prev}][v${idx}]xfade=transition=${tr}:duration=${xfadeDur.toFixed(3)}:offset=${offset.toFixed(3)}[${nxt}]`
       );
@@ -301,16 +413,8 @@ function buildCommand(args) {
     currentV = prev;
   }
 
-  // 5. Cozy color grade, candle-flicker glow & falling rain/motes animation
-  const gradeFilters = [];
-  if (args.template === "mood-edit") {
-    gradeFilters.push("colorbalance=rs=0.06:gs=0.02:bs=-0.05:rm=0.04:bm=-0.03");
-    gradeFilters.push("eq=contrast=1.04:saturation=1.08:brightness=-0.02");
-    gradeFilters.push("vignette=PI/4");
-  } else if (args.template === "fullbleed-montage") {
-    gradeFilters.push("eq=contrast=1.03:saturation=1.06:brightness=0.01");
-    gradeFilters.push("vignette=PI/5");
-  }
+  // 5. Theme-driven color grade, candle-flicker glow & falling rain/motes animation
+  const gradeFilters = [theme.grade];
   if (args.animate === "glow" || args.animate === "all") {
     // Organic candle-flicker warmth breathing
     gradeFilters.push(
@@ -352,8 +456,8 @@ function buildCommand(args) {
       const padB = Math.round(20 * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(serifBold)}text='${escapeText(args.title)}':` +
-          `fontsize=${fsize}:fontcolor=white:x=(w-text_w)/2:y=h*0.36:` +
-          `box=1:boxcolor=#D9A7C7@0.92:boxborderw=${padB}${titleEnable}`
+          `fontsize=${fsize}:fontcolor=${theme.pillFg}:x=(w-text_w)/2:y=h*0.36:` +
+          `box=1:boxcolor=${theme.pillBg}:boxborderw=${padB}${titleEnable}`
       );
     }
     if (args.subtitle) {
@@ -361,8 +465,8 @@ function buildCommand(args) {
       const padB = Math.round(16 * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(serifReg)}text='${escapeText(args.subtitle)}':` +
-          `fontsize=${fsize}:fontcolor=#2B1B17:x=(w-text_w)/2:y=h*0.44:` +
-          `box=1:boxcolor=#F7EAD9@0.95:boxborderw=${padB}${titleEnable}`
+          `fontsize=${fsize}:fontcolor=${theme.subFg}:x=(w-text_w)/2:y=h*0.44:` +
+          `box=1:boxcolor=${theme.subBg}:boxborderw=${padB}${titleEnable}`
       );
     }
   } else if (args.template === "letterbox-teaser") {
@@ -370,21 +474,21 @@ function buildCommand(args) {
       const fsize = Math.round(58 * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(serifBold)}text='${escapeText(args.title)}':` +
-          `fontsize=${fsize}:fontcolor=#EBD9B4:x=(w-text_w)/2:y=h*0.16`
+          `fontsize=${fsize}:fontcolor=${theme.barTitle}:x=(w-text_w)/2:y=h*0.16`
       );
     }
     if (args.subtitle) {
       const fsize = Math.round(44 * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(serifReg)}text='${escapeText(args.subtitle)}':` +
-          `fontsize=${fsize}:fontcolor=#D6C3A0:x=(w-text_w)/2:y=h*0.21`
+          `fontsize=${fsize}:fontcolor=${theme.barSub}:x=(w-text_w)/2:y=h*0.21`
       );
     }
     if (args.cta) {
       const fsize = Math.round(40 * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(serifReg)}text='${escapeText(args.cta)}':` +
-          `fontsize=${fsize}:fontcolor=#EBD9B4:x=(w-text_w)/2:y=h*0.79`
+          `fontsize=${fsize}:fontcolor=${theme.barTitle}:x=(w-text_w)/2:y=h*0.79`
       );
     }
   } else if (args.template === "mood-edit") {
@@ -552,7 +656,9 @@ function main() {
   }
 
   fs.mkdirSync(path.dirname(path.resolve(args.output)), { recursive: true });
-  console.log(`Rendering ${args.output} (${args.template}, ${args.duration}s, ${args.resolution})...`);
+  console.log(
+    `Rendering ${args.output} (${args.template}, theme=${args._resolvedTheme}, seed=${args._resolvedSeed}, ${args.duration}s, ${args.resolution})...`
+  );
   const res = spawnSync("ffmpeg", cmdArgs, { stdio: "inherit" });
   if (res.status !== 0) {
     console.error("FFmpeg rendering failed.");
