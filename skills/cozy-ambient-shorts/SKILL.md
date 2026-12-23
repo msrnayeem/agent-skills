@@ -57,6 +57,11 @@ Confirm (or propose) the short's core parameters:
     `--synth-ambience rain` or `--synth-ambience fire` to `scripts/build_short.mjs`
     to synthesize a gentle placeholder rain/fireplace ambience bed until real
     foley is swapped in.
+  - For **storytelling / narrated Shorts**, generate an expressive neural
+    voiceover (e.g. `en-US-AvaMultilingualNeural` via `msedge-tts` with
+    `wordBoundaryEnabled: true`) and export a compact 2–3 word active-highlighted
+    `.ass` subtitle file, then pass `--voice` and `--subtitles` to mix the
+    narration cleanly over the ducked ambience bed.
 
 ### 3. Render the Short
 
@@ -65,15 +70,19 @@ Run [scripts/build_short.mjs](./scripts/build_short.mjs) with Node.js and FFmpeg
 Examples:
 
 ```powershell
-# 1. Full-bleed aesthetic montage from generated 9:16 images
+# 1. Full-bleed animated storytelling montage (with voiceover, word-synced .ass captions & transitions)
 node .agents/skills/cozy-ambient-shorts/scripts/build_short.mjs `
   --template fullbleed-montage `
-  --inputs assets/cafe-wide.png assets/tea-closeup.png `
-  --audio assets/cafe-ambience.mp3 `
-  --title "VALENTINES" `
-  --subtitle "at HOGSMEADE" `
-  --duration 15 `
-  --output output/hogsmeade-date.mp4
+  --inputs assets/scene-01.jpg assets/scene-02.jpg assets/scene-03.jpg assets/scene-04.jpg `
+  --voice assets/story-voice.mp3 `
+  --subtitles assets/story-captions.ass `
+  --synth-ambience rain `
+  --transition cycle `
+  --animate all `
+  --title "THE MIDNIGHT" `
+  --subtitle "APOTHECARY" `
+  --duration 28 `
+  --output output/the-midnight-apothecary.mp4
 
 # 2. Letterboxed POV ambience teaser from a 16:9 clip
 node .agents/skills/cozy-ambient-shorts/scripts/build_short.mjs `

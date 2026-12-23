@@ -21,12 +21,16 @@ Options:
   --template <name>       fullbleed-montage | letterbox-teaser | mood-edit (default: fullbleed-montage)
   --inputs <f1> [f2 ...]  One or more input image or video files (required)
   --audio <file>          Optional ambient/music audio file
+  --voice <file>          Optional narration voiceover audio file (mixed over ambience)
+  --subtitles <srt>       Optional .srt subtitle file for storytelling captions
   --synth-ambience <type> none | rain | fire (default: none)
   --title <text>          Primary title or prompt text
   --subtitle <text>       Secondary subtitle text
   --cta <text>            Bottom CTA text for letterbox-teaser (default: "FULL VIDEO ON THE CHANNEL")
   --watermark <text>      Optional bottom channel watermark
   --duration <sec>        Target duration in seconds (default: 15)
+  --transition <type>     fade | dissolve | smoothleft | smoothup | cycle (default: cycle)
+  --animate <mode>        none | glow | rain | all (default: all for images)
   --resolution <WxH>      Output resolution (default: 1080x1920)
   --fps <num>             Output frame rate (default: 24)
   --output <file>         Output .mp4 file path (required)
@@ -39,12 +43,16 @@ function parseArgs(argv) {
     template: "fullbleed-montage",
     inputs: [],
     audio: "",
+    voice: "",
+    subtitles: "",
     synthAmbience: "none",
     title: "",
     subtitle: "",
     cta: "FULL VIDEO ON THE CHANNEL",
     watermark: "",
     duration: 15,
+    transition: "cycle",
+    animate: "all",
     resolution: "1080x1920",
     fps: 24,
     output: "",
@@ -66,6 +74,10 @@ function parseArgs(argv) {
       args.template = argv[++i];
     } else if (tok === "--audio") {
       args.audio = argv[++i];
+    } else if (tok === "--voice") {
+      args.voice = argv[++i];
+    } else if (tok === "--subtitles") {
+      args.subtitles = argv[++i];
     } else if (tok === "--synth-ambience") {
       args.synthAmbience = argv[++i];
     } else if (tok === "--title") {
@@ -78,6 +90,10 @@ function parseArgs(argv) {
       args.watermark = argv[++i];
     } else if (tok === "--duration") {
       args.duration = Number(argv[++i]);
+    } else if (tok === "--transition") {
+      args.transition = argv[++i];
+    } else if (tok === "--animate") {
+      args.animate = argv[++i];
     } else if (tok === "--resolution") {
       args.resolution = argv[++i];
     } else if (tok === "--fps") {
@@ -176,33 +192,48 @@ function buildCommand(args) {
   const filterParts = [];
 
   const n = args.inputs.length;
-  const xfadeDur = n > 1 ? 0.6 : 0.0;
+  const xfadeDur = n > 1 ? 0.8 : 0.0;
   const segDur = (duration + xfadeDur * (n - 1)) / n;
 
   // 1. Visual inputs
   for (const inp of args.inputs) {
     if (isImage(inp)) {
-      cmdArgs.push("-loop", "1", "-t", segDur.toFixed(3), "-i", inp);
+      if (args.template === "letterbox-teaser") {
+        cmdArgs.push("-loop", "1", "-t", segDur.toFixed(3), "-i", inp);
+      } else {
+        // Single-frame input for zoompan (avoids -loop 1 reset/jitter)
+        cmdArgs.push("-i", inp);
+      }
     } else {
       cmdArgs.push("-stream_loop", "-1", "-t", segDur.toFixed(3), "-i", inp);
     }
   }
 
-  // 2. Audio input (external or synthesized placeholder)
+  // 2. Audio input (external or synthesized placeholder) & optional voiceover
   let audioIdx = null;
+  let nextIdx = args.inputs.length;
   if (args.audio) {
     if (!fs.existsSync(args.audio)) {
       throw new Error(`Audio file not found: ${args.audio}`);
     }
-    audioIdx = args.inputs.length;
+    audioIdx = nextIdx++;
     cmdArgs.push("-stream_loop", "-1", "-t", duration.toFixed(3), "-i", args.audio);
   } else if (args.synthAmbience !== "none") {
-    audioIdx = args.inputs.length;
+    audioIdx = nextIdx++;
     const src =
       args.synthAmbience === "rain"
         ? `anoisesrc=color=pink:amplitude=0.08:sample_rate=44100:duration=${duration.toFixed(3)}`
         : `anoisesrc=color=brown:amplitude=0.12:sample_rate=44100:duration=${duration.toFixed(3)}`;
     cmdArgs.push("-f", "lavfi", "-i", src);
+  }
+
+  let voiceIdx = null;
+  if (args.voice) {
+    if (!fs.existsSync(args.voice)) {
+      throw new Error(`Voiceover file not found: ${args.voice}`);
+    }
+    voiceIdx = nextIdx++;
+    cmdArgs.push("-i", args.voice);
   }
 
   // 3. Per-clip scaling / framing / Ken Burns
@@ -217,14 +248,29 @@ function buildCommand(args) {
           `fps=${fps},format=yuv420p,setsar=1[${tag}]`
       );
     } else if (isImage(inp)) {
-      const zoomStep = (0.08 / frames).toFixed(6);
-      const upW = Math.round(width * 1.2);
-      const upH = Math.round(height * 1.2);
+      // 3x supersampling + varied cinematic camera motion per shot (zero jitter)
+      const upW = width * 3;
+      const upH = height * 3;
+      const motionMode = idx % 4;
+      let zpExpr;
+      if (motionMode === 0) {
+        // Smooth slow push-in
+        zpExpr = `z='1+0.12*(on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+      } else if (motionMode === 1) {
+        // Gentle zoom + slow pan right
+        zpExpr = `z='1.10':x='(iw-iw/zoom)*(0.25+0.5*(on/${frames}))':y='ih/2-(ih/zoom/2)'`;
+      } else if (motionMode === 2) {
+        // Smooth slow pull-out
+        zpExpr = `z='1.12-0.12*(on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+      } else {
+        // Gentle zoom + slow pan left
+        zpExpr = `z='1.10':x='(iw-iw/zoom)*(0.75-0.5*(on/${frames}))':y='ih/2-(ih/zoom/2)'`;
+      }
       filterParts.push(
-        `[${idx}:v]scale=${upW}:${upH}:force_original_aspect_ratio=increase,` +
+        `[${idx}:v]scale=${upW}:${upH}:force_original_aspect_ratio=increase:flags=lanczos,` +
           `crop=${upW}:${upH},` +
-          `zoompan=z='min(zoom+${zoomStep},1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':` +
-          `d=${frames}:s=${width}x${height}:fps=${fps},format=yuv420p,setsar=1[${tag}]`
+          `zoompan=${zpExpr}:d=${frames}:s=${width}x${height}:fps=${fps},` +
+          `format=yuv420p,setsar=1[${tag}]`
       );
     } else {
       filterParts.push(
@@ -234,15 +280,20 @@ function buildCommand(args) {
     }
   });
 
-  // 4. Crossfade chain
+  // 4. Cinematic transitions between scenes
   let currentV = "v0";
   if (n > 1) {
+    const cycleList = ["dissolve", "smoothleft", "smoothup", "fade"];
     let prev = "v0";
     let offset = segDur - xfadeDur;
     for (let idx = 1; idx < n; idx++) {
       const nxt = `xf${idx}`;
+      const tr =
+        args.transition === "cycle"
+          ? cycleList[(idx - 1) % cycleList.length]
+          : args.transition;
       filterParts.push(
-        `[${prev}][v${idx}]xfade=transition=fade:duration=${xfadeDur.toFixed(3)}:offset=${offset.toFixed(3)}[${nxt}]`
+        `[${prev}][v${idx}]xfade=transition=${tr}:duration=${xfadeDur.toFixed(3)}:offset=${offset.toFixed(3)}[${nxt}]`
       );
       prev = nxt;
       offset += segDur - xfadeDur;
@@ -250,7 +301,7 @@ function buildCommand(args) {
     currentV = prev;
   }
 
-  // 5. Cozy color grade & vignette
+  // 5. Cozy color grade, candle-flicker glow & falling rain/motes animation
   const gradeFilters = [];
   if (args.template === "mood-edit") {
     gradeFilters.push("colorbalance=rs=0.06:gs=0.02:bs=-0.05:rm=0.04:bm=-0.03");
@@ -260,9 +311,33 @@ function buildCommand(args) {
     gradeFilters.push("eq=contrast=1.03:saturation=1.06:brightness=0.01");
     gradeFilters.push("vignette=PI/5");
   }
+  if (args.animate === "glow" || args.animate === "all") {
+    // Organic candle-flicker warmth breathing
+    gradeFilters.push(
+      "eq=brightness='0.018*sin(2*PI*t/2.4)+0.01*sin(2*PI*t/0.9)':eval=frame"
+    );
+  }
   if (gradeFilters.length) {
     filterParts.push(`[${currentV}]${gradeFilters.join(",")}[vgrade]`);
     currentV = "vgrade";
+  }
+
+  if (args.animate === "rain" || args.animate === "all") {
+    // Subtle animated falling rain/sparkle overlay blended cleanly via screen
+    const rw = Math.round(width / 2);
+    const rh = Math.round(height / 2);
+    filterParts.push(
+      `color=c=black:s=${rw}x${rh}:r=${fps}:d=${duration.toFixed(3)},` +
+        `noise=alls=22:allf=t+u,` +
+        `lut=y='if(gt(val,244),220,0)':u=128:v=128,` +
+        `boxblur=1:1,` +
+        `scale=${width}:${height}:flags=bilinear,` +
+        `tmix=frames=3:weights='1 2 1',format=yuv420p[rainfx]`
+    );
+    filterParts.push(
+      `[${currentV}][rainfx]blend=c0_mode=screen:c0_opacity=0.22:c1_mode=normal:c2_mode=normal[vanim]`
+    );
+    currentV = "vanim";
   }
 
   // 6. Typography & overlays
@@ -271,13 +346,14 @@ function buildCommand(args) {
   const fontOpt = (fp) => (fp ? `fontfile='${fp}':` : "");
 
   if (args.template === "fullbleed-montage") {
+    const titleEnable = args.voice ? ":enable='between(t,0.3,4.2)'" : "";
     if (args.title) {
       const fsize = Math.round(66 * scaleK);
       const padB = Math.round(20 * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(serifBold)}text='${escapeText(args.title)}':` +
           `fontsize=${fsize}:fontcolor=white:x=(w-text_w)/2:y=h*0.36:` +
-          `box=1:boxcolor=#D9A7C7@0.92:boxborderw=${padB}`
+          `box=1:boxcolor=#D9A7C7@0.92:boxborderw=${padB}${titleEnable}`
       );
     }
     if (args.subtitle) {
@@ -286,7 +362,7 @@ function buildCommand(args) {
       drawFilters.push(
         `drawtext=${fontOpt(serifReg)}text='${escapeText(args.subtitle)}':` +
           `fontsize=${fsize}:fontcolor=#2B1B17:x=(w-text_w)/2:y=h*0.44:` +
-          `box=1:boxcolor=#F7EAD9@0.95:boxborderw=${padB}`
+          `box=1:boxcolor=#F7EAD9@0.95:boxborderw=${padB}${titleEnable}`
       );
     }
   } else if (args.template === "letterbox-teaser") {
@@ -339,15 +415,35 @@ function buildCommand(args) {
     );
   }
 
+  if (args.subtitles) {
+    if (!fs.existsSync(args.subtitles)) {
+      throw new Error(`Subtitles file not found: ${args.subtitles}`);
+    }
+    const escapedSub = path
+      .resolve(args.subtitles)
+      .replace(/\\/g, "/")
+      .replace(/:/g, "\\:");
+    if (path.extname(args.subtitles).toLowerCase() === ".ass") {
+      drawFilters.push(`ass='${escapedSub}'`);
+    } else {
+      const subStyle =
+        "FontName=Georgia,FontSize=12,PrimaryColour=&H00F8F2E7,OutlineColour=&H80140E0C," +
+        "BackColour=&H60000000,BorderStyle=1,Outline=1.2,Shadow=1,Alignment=2,MarginV=68,MarginL=28,MarginR=28";
+      drawFilters.push(`subtitles='${escapedSub}':force_style='${subStyle}'`);
+    }
+  }
+
   const fadeOutStart = Math.max(0, duration - 0.5).toFixed(3);
   drawFilters.push("fade=t=in:st=0:d=0.35");
   drawFilters.push(`fade=t=out:st=${fadeOutStart}:d=0.5`);
 
   filterParts.push(`[${currentV}]${drawFilters.join(",")}[vout]`);
 
-  // 7. Audio chain (-14 LUFS + gentle fades)
+  // 7. Audio chain (optional voiceover mixed over ambience bed, normalized to -14 LUFS)
   let audioMap = null;
   const afadeOut = Math.max(0, duration - 0.8).toFixed(3);
+
+  let bedTag = null;
   if (audioIdx !== null) {
     let extra = "";
     if (!args.audio && args.synthAmbience === "rain") {
@@ -355,16 +451,39 @@ function buildCommand(args) {
     } else if (!args.audio && args.synthAmbience === "fire") {
       extra = "highpass=f=60,lowpass=f=900,";
     }
+    const bedVol = voiceIdx !== null ? "volume=0.26," : "";
     filterParts.push(
-      `[${audioIdx}:a]${extra}atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,` +
+      `[${audioIdx}:a]${extra}${bedVol}atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS[abed]`
+    );
+    bedTag = "abed";
+  } else if (!isImage(args.inputs[0]) && probeHasAudio(args.inputs[0])) {
+    const bedVol = voiceIdx !== null ? "volume=0.26," : "";
+    filterParts.push(
+      `[0:a]${bedVol}atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS[abed]`
+    );
+    bedTag = "abed";
+  }
+
+  if (voiceIdx !== null && bedTag) {
+    filterParts.push(
+      `[${voiceIdx}:a]adelay=700|700,volume=1.15,apad=whole_dur=${duration.toFixed(3)},atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS[avox]`
+    );
+    filterParts.push(
+      `[${bedTag}][avox]amix=inputs=2:duration=first:normalize=0,` +
         `loudnorm=I=-14:TP=-1.5:LRA=11,` +
         `afade=t=in:st=0:d=0.4,afade=t=out:st=${afadeOut}:d=0.8[aout]`
     );
     audioMap = "[aout]";
-  } else if (!isImage(args.inputs[0]) && probeHasAudio(args.inputs[0])) {
+  } else if (voiceIdx !== null) {
     filterParts.push(
-      `[0:a]atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,` +
+      `[${voiceIdx}:a]adelay=700|700,apad=whole_dur=${duration.toFixed(3)},atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS,` +
         `loudnorm=I=-14:TP=-1.5:LRA=11,` +
+        `afade=t=in:st=0:d=0.4,afade=t=out:st=${afadeOut}:d=0.8[aout]`
+    );
+    audioMap = "[aout]";
+  } else if (bedTag) {
+    filterParts.push(
+      `[${bedTag}]loudnorm=I=-14:TP=-1.5:LRA=11,` +
         `afade=t=in:st=0:d=0.4,afade=t=out:st=${afadeOut}:d=0.8[aout]`
     );
     audioMap = "[aout]";
