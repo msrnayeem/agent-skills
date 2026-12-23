@@ -30,6 +30,7 @@ Options:
   --cta <text>            Bottom CTA text for letterbox-teaser (default: "FULL VIDEO ON THE CHANNEL")
   --watermark <text>      Optional bottom channel watermark
   --duration <sec|auto>   Target duration in seconds, or "auto" to match --voice (default: auto if --voice, else 15)
+  --shot-seconds <sec>    Max seconds per visual shot before cutting/reframing (default: 15 for >45s videos)
   --theme <name>          apothecary | midnight-rain | autumn-hearth | winter-nordic | emerald-library | random (default: random)
   --transition <type>     fade | dissolve | smoothleft | smoothup | cycle | random (default: random)
   --animate <mode>        none | glow | rain | all (default: all for images)
@@ -55,6 +56,7 @@ function parseArgs(argv) {
     cta: "FULL VIDEO ON THE CHANNEL",
     watermark: "",
     duration: null,
+    shotSeconds: null,
     theme: "random",
     transition: "random",
     animate: "all",
@@ -99,6 +101,8 @@ function parseArgs(argv) {
     } else if (tok === "--duration") {
       const val = argv[++i];
       args.duration = val === "auto" ? "auto" : Number(val);
+    } else if (tok === "--shot-seconds") {
+      args.shotSeconds = Number(argv[++i]);
     } else if (tok === "--theme") {
       args.theme = argv[++i];
     } else if (tok === "--transition") {
@@ -347,12 +351,26 @@ function buildCommand(args) {
   const cmdArgs = ["-y"];
   const filterParts = [];
 
-  const n = args.inputs.length;
+  const nOrig = args.inputs.length;
+  const maxShotSec = args.shotSeconds || (duration > 45 ? 15 : duration);
+  const targetShots = Math.max(nOrig, Math.min(24, Math.ceil(duration / maxShotSec)));
+
+  // Expand shot list for long-form videos so no single image stays on screen too long
+  const shotSpecs = [];
+  const cropModes = ["full", "detail-left", "detail-right", "detail-center"];
+  for (let s = 0; s < targetShots; s++) {
+    const inp = args.inputs[s % nOrig];
+    const pass = Math.floor(s / nOrig);
+    const cropMode = pass === 0 ? "full" : cropModes[(s + pass) % cropModes.length];
+    shotSpecs.push({ inp, cropMode });
+  }
+
+  const n = shotSpecs.length;
   const xfadeDur = n > 1 ? 0.8 : 0.0;
   const segDur = (duration + xfadeDur * (n - 1)) / n;
 
   // 1. Visual inputs
-  for (const inp of args.inputs) {
+  for (const { inp } of shotSpecs) {
     if (isImage(inp)) {
       // Single-frame input for zoompan (avoids -loop 1 reset/jitter)
       cmdArgs.push("-i", inp);
@@ -363,7 +381,7 @@ function buildCommand(args) {
 
   // 2. Audio input (external or synthesized placeholder) & optional voiceover
   let audioIdx = null;
-  let nextIdx = args.inputs.length;
+  let nextIdx = shotSpecs.length;
   if (args.audio) {
     if (!fs.existsSync(args.audio)) {
       throw new Error(`Audio file not found: ${args.audio}`);
@@ -389,7 +407,7 @@ function buildCommand(args) {
   }
 
   // 3. Per-clip scaling / framing / Ken Burns
-  args.inputs.forEach((inp, idx) => {
+  shotSpecs.forEach(({ inp, cropMode }, idx) => {
     const tag = `v${idx}`;
     const frames = Math.max(1, Math.round(segDur * fps));
 
@@ -418,10 +436,18 @@ function buildCommand(args) {
         );
       }
     } else if (isImage(inp)) {
-      // 2x-3x supersampling + varied cinematic camera motion per shot (zero jitter, fast on 5+ min videos)
+      // 2x-3x supersampling + varied cinematic camera motion & detail crops per shot
       const ss = frames > 400 ? 2 : 3;
       const upW = width * ss;
       const upH = height * ss;
+      const preCrop =
+        cropMode === "detail-left"
+          ? `crop=iw*0.68:ih*0.68:iw*0.04:ih*0.18,`
+          : cropMode === "detail-right"
+            ? `crop=iw*0.68:ih*0.68:iw*0.28:ih*0.18,`
+            : cropMode === "detail-center"
+              ? `crop=iw*0.72:ih*0.72:iw*0.14:ih*0.14,`
+              : "";
       const motion = motionPool[idx % motionPool.length];
       let zpExpr;
       if (motion === "push-in") {
@@ -439,7 +465,7 @@ function buildCommand(args) {
         zpExpr = `z='1.10':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(0.25+0.5*(on/${frames}))'`;
       }
       filterParts.push(
-        `[${idx}:v]scale=${upW}:${upH}:force_original_aspect_ratio=increase:flags=lanczos,` +
+        `[${idx}:v]${preCrop}scale=${upW}:${upH}:force_original_aspect_ratio=increase:flags=lanczos,` +
           `crop=${upW}:${upH},` +
           `zoompan=${zpExpr}:d=${frames}:s=${width}x${height}:fps=${fps},` +
           `format=yuv420p,setsar=1[${tag}]`

@@ -73,8 +73,11 @@ Confirm (or propose) the short's core parameters:
   - **Full Video (`--format full`, 1920×1080, 16:9)**: **5+ minutes (300–900s)**
     long-form narrated stories or immersive study/sleep ambience. Use `--duration auto`
     with `--voice` so the video automatically matches the full narration length!
-  - Generate **6–10 cohesive scenes** for 5+ minute stories (roughly one new
-    scene every 30–45 seconds) so the visuals evolve across chapters.
+  - **Anti-Boredom Shot Pacing (`--shot-seconds 15`)**: Never hold a single
+    static image for 45–60+ seconds. Cut or reframe every **12–18 seconds**
+    (up to 24 dynamic cuts per video) using distinct scenes, detail crops,
+    camera moves, and transitions (`build_short.mjs` does this automatically
+    for videos longer than 45s).
 - **Audio mood**: Pure ASMR ambience (rain/thunder, crackling fire, café clinks)
   and/or soft orchestral/music-box underscore.
 - **Text overlays**: Title, subtitle/prompt, optional CTA, optional watermark.
