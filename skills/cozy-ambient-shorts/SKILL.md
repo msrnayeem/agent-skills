@@ -40,6 +40,19 @@ voice, pacing, or transition pattern. Vary at least **4 dimensions** per video:
 
 ## Workflow
 
+### 0. Ask the User First (Intake)
+
+Before generating any images, voiceovers, or rendering, **always ask the user**
+(using `ask_question` or a short structured prompt) to confirm:
+
+1. **Format**: Vertical Reel/Short (`reel`, 9:16) or Full YouTube Video (`full`, 16:9).
+2. **Duration**: Short teaser (15–35s), medium story (1–3 min), or long-form story (5–15+ min).
+3. **Story / Setting**: Their own story idea, or ask you to propose 2–3 original concepts.
+4. **Tone & Audio**: Expressive storytelling narration (choose voice style), pure ASMR ambience (no voice), or both; plus soundscape mood (rain/thunder, crackling fireplace, train/wind, café murmur).
+5. **Captions**: Word-highlighted compact captions (`.ass`), minimal title/prompt only, or no captions.
+
+Only proceed to Step 1 once the user confirms these choices (or explicitly says "pick for me").
+
 ### 1. Define Concept & Pick a Template
 
 Confirm (or propose) the short's core parameters:
