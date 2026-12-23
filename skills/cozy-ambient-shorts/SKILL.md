@@ -1,11 +1,11 @@
 ---
 name: cozy-ambient-shorts
 description: >-
-  Create cozy, aesthetic, fantasy/fandom ambient ASMR YouTube Shorts (9:16 vertical,
-  15–35s) modeled on channels like ASMR Weekly. Use this skill when the user wants
-  to plan, generate visuals/audio for, or render cozy ambient Shorts, study-session
-  teasers, atmospheric aesthetic montages, or mood edits with text overlays and
-  layered ASMR soundscapes.
+  Create cozy, aesthetic, fantasy/fandom ambient ASMR & storytelling videos in both
+  vertical Reel/Short format (9:16, 15s–3m) and full horizontal YouTube format
+  (16:9, 5–15+ min). Use this skill when the user wants to plan, generate visuals/audio
+  for, or render cozy ambient videos, long-form narrated bedtime/folklore stories,
+  study-session teasers, or mood edits with word-synced captions and layered ASMR soundscapes.
 ---
 
 # Cozy Ambient Shorts Creator
@@ -54,8 +54,14 @@ Confirm (or propose) the short's core parameters:
      (`FULL VIDEO ON THE CHANNEL`) in the bottom bar.
   3. `mood-edit` — Full-bleed warm-graded multi-shot edit with uppercase prompt
      text, optional soft glow/vignette, and subtle bottom watermark.
-- **Duration**: 15s (best for seamless loops and teasers) or 25–35s (best for
-  multi-shot mood edits).
+- **Format & Duration**:
+  - **Reel / Short (`--format reel`, 1080×1920, 9:16)**: 15–60s teasers, loops,
+    or micro-stories.
+  - **Full Video (`--format full`, 1920×1080, 16:9)**: **5+ minutes (300–900s)**
+    long-form narrated stories or immersive study/sleep ambience. Use `--duration auto`
+    with `--voice` so the video automatically matches the full narration length!
+  - Generate **6–10 cohesive scenes** for 5+ minute stories (roughly one new
+    scene every 30–45 seconds) so the visuals evolve across chapters.
 - **Audio mood**: Pure ASMR ambience (rain/thunder, crackling fire, café clinks)
   and/or soft orchestral/music-box underscore.
 - **Text overlays**: Title, subtitle/prompt, optional CTA, optional watermark.
@@ -91,19 +97,33 @@ Run [scripts/build_short.mjs](./scripts/build_short.mjs) with Node.js and FFmpeg
 Examples:
 
 ```powershell
-# 1. Full-bleed animated storytelling montage (with voiceover, word-synced .ass captions & transitions)
+# 1. Full 5+ minute horizontal storytelling video (16:9, auto-matched to narration length)
 node .agents/skills/cozy-ambient-shorts/scripts/build_short.mjs `
+  --format full `
+  --template mood-edit `
+  --inputs assets/ch1.jpg assets/ch2.jpg assets/ch3.jpg assets/ch4.jpg assets/ch5.jpg assets/ch6.jpg `
+  --voice assets/story-5min-voice.mp3 `
+  --subtitles assets/story-5min.ass `
+  --synth-ambience rain `
+  --duration auto `
+  --title "THE MIDNIGHT APOTHECARY" `
+  --subtitle "A 5-MINUTE RAINY TALE" `
+  --output output/midnight-apothecary-full.mp4
+
+# 2. Vertical Reel/Short animated storytelling montage (9:16, word-synced .ass captions)
+node .agents/skills/cozy-ambient-shorts/scripts/build_short.mjs `
+  --format reel `
   --template fullbleed-montage `
   --inputs assets/scene-01.jpg assets/scene-02.jpg assets/scene-03.jpg assets/scene-04.jpg `
   --voice assets/story-voice.mp3 `
   --subtitles assets/story-captions.ass `
   --synth-ambience rain `
-  --transition cycle `
+  --transition random `
   --animate all `
   --title "THE MIDNIGHT" `
   --subtitle "APOTHECARY" `
-  --duration 28 `
-  --output output/the-midnight-apothecary.mp4
+  --duration auto `
+  --output output/the-midnight-apothecary-reel.mp4
 
 # 2. Letterboxed POV ambience teaser from a 16:9 clip
 node .agents/skills/cozy-ambient-shorts/scripts/build_short.mjs `

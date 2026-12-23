@@ -18,22 +18,23 @@ function printHelp() {
   console.log(`Usage: node build_short.mjs --inputs <file1> [file2 ...] --output <out.mp4> [options]
 
 Options:
+  --format <mode>         reel (1080x1920, 9:16) | full (1920x1080, 16:9) (default: reel)
   --template <name>       fullbleed-montage | letterbox-teaser | mood-edit (default: fullbleed-montage)
   --inputs <f1> [f2 ...]  One or more input image or video files (required)
   --audio <file>          Optional ambient/music audio file
   --voice <file>          Optional narration voiceover audio file (mixed over ambience)
-  --subtitles <srt>       Optional .srt subtitle file for storytelling captions
+  --subtitles <srt|ass>   Optional .srt or .ass subtitle file for storytelling captions
   --synth-ambience <type> none | rain | fire (default: none)
   --title <text>          Primary title or prompt text
   --subtitle <text>       Secondary subtitle text
   --cta <text>            Bottom CTA text for letterbox-teaser (default: "FULL VIDEO ON THE CHANNEL")
   --watermark <text>      Optional bottom channel watermark
-  --duration <sec>        Target duration in seconds (default: 15)
+  --duration <sec|auto>   Target duration in seconds, or "auto" to match --voice (default: auto if --voice, else 15)
   --theme <name>          apothecary | midnight-rain | autumn-hearth | winter-nordic | emerald-library | random (default: random)
   --transition <type>     fade | dissolve | smoothleft | smoothup | cycle | random (default: random)
   --animate <mode>        none | glow | rain | all (default: all for images)
   --seed <num>            Optional integer seed for reproducible motion/transition variation
-  --resolution <WxH>      Output resolution (default: 1080x1920)
+  --resolution <WxH>      Override output resolution (e.g. 1920x1080 or 1080x1920)
   --fps <num>             Output frame rate (default: 24)
   --output <file>         Output .mp4 file path (required)
   --dry-run               Print the FFmpeg command without executing
@@ -42,6 +43,7 @@ Options:
 
 function parseArgs(argv) {
   const args = {
+    format: "reel",
     template: "fullbleed-montage",
     inputs: [],
     audio: "",
@@ -52,12 +54,12 @@ function parseArgs(argv) {
     subtitle: "",
     cta: "FULL VIDEO ON THE CHANNEL",
     watermark: "",
-    duration: 15,
+    duration: null,
     theme: "random",
     transition: "random",
     animate: "all",
     seed: null,
-    resolution: "1080x1920",
+    resolution: "",
     fps: 24,
     output: "",
     dryRun: false,
@@ -74,6 +76,8 @@ function parseArgs(argv) {
       while (i + 1 < argv.length && !argv[i + 1].startsWith("--")) {
         args.inputs.push(argv[++i]);
       }
+    } else if (tok === "--format") {
+      args.format = argv[++i];
     } else if (tok === "--template") {
       args.template = argv[++i];
     } else if (tok === "--audio") {
@@ -93,7 +97,8 @@ function parseArgs(argv) {
     } else if (tok === "--watermark") {
       args.watermark = argv[++i];
     } else if (tok === "--duration") {
-      args.duration = Number(argv[++i]);
+      const val = argv[++i];
+      args.duration = val === "auto" ? "auto" : Number(val);
     } else if (tok === "--theme") {
       args.theme = argv[++i];
     } else if (tok === "--transition") {
@@ -144,6 +149,24 @@ function escapeText(text) {
 
 function isImage(filePath) {
   return IMAGE_EXTS.has(path.extname(filePath).toLowerCase());
+}
+
+function probeDuration(filePath) {
+  const res = spawnSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-show_entries",
+      "format=duration",
+      "-of",
+      "default=noprint_wrappers=1:nokey=1",
+      filePath,
+    ],
+    { encoding: "utf8" }
+  );
+  const val = Number((res.stdout || "").trim());
+  return Number.isFinite(val) && val > 0 ? val : null;
 }
 
 function probeHasAudio(filePath) {
@@ -251,14 +274,38 @@ function buildCommand(args) {
     throw new Error("--output is required.");
   }
 
+  if (!args.resolution) {
+    if (args.format === "full") {
+      args.resolution = "1920x1080";
+    } else if (args.format === "reel") {
+      args.resolution = "1080x1920";
+    } else {
+      throw new Error(`Invalid --format '${args.format}'. Use 'reel' or 'full'.`);
+    }
+  }
+
   const resParts = args.resolution.toLowerCase().split("x");
   if (resParts.length !== 2) {
-    throw new Error(`Invalid --resolution '${args.resolution}'. Expected WxH (e.g. 1080x1920).`);
+    throw new Error(`Invalid --resolution '${args.resolution}'. Expected WxH (e.g. 1080x1920 or 1920x1080).`);
   }
   const width = Number(resParts[0]);
   const height = Number(resParts[1]);
+  const isLandscape = width > height;
   const fps = args.fps;
-  const duration = args.duration;
+
+  let duration = args.duration;
+  if (duration === null || duration === "auto") {
+    if (args.voice) {
+      if (!fs.existsSync(args.voice)) {
+        throw new Error(`Voiceover file not found: ${args.voice}`);
+      }
+      const vDur = probeDuration(args.voice);
+      duration = vDur ? Math.ceil(vDur + 2.5) : 300;
+    } else {
+      duration = 15;
+    }
+  }
+  args._resolvedDuration = duration;
 
   for (const inp of args.inputs) {
     if (!fs.existsSync(inp)) {
@@ -307,12 +354,8 @@ function buildCommand(args) {
   // 1. Visual inputs
   for (const inp of args.inputs) {
     if (isImage(inp)) {
-      if (args.template === "letterbox-teaser") {
-        cmdArgs.push("-loop", "1", "-t", segDur.toFixed(3), "-i", inp);
-      } else {
-        // Single-frame input for zoompan (avoids -loop 1 reset/jitter)
-        cmdArgs.push("-i", inp);
-      }
+      // Single-frame input for zoompan (avoids -loop 1 reset/jitter)
+      cmdArgs.push("-i", inp);
     } else {
       cmdArgs.push("-stream_loop", "-1", "-t", segDur.toFixed(3), "-i", inp);
     }
@@ -351,15 +394,34 @@ function buildCommand(args) {
     const frames = Math.max(1, Math.round(segDur * fps));
 
     if (args.template === "letterbox-teaser") {
-      filterParts.push(
-        `[${idx}:v]scale=${width}:-2:force_original_aspect_ratio=decrease,` +
-          `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,` +
-          `fps=${fps},format=yuv420p,setsar=1[${tag}]`
-      );
+      if (isImage(inp)) {
+        const boxH = Math.round((width * 9) / 16 / 2) * 2;
+        const upW = width * 2;
+        const upH = boxH * 2;
+        const motion = motionPool[idx % motionPool.length];
+        const zpExpr =
+          motion === "pull-out" || motion === "pan-left"
+            ? `z='1.08-0.08*(on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`
+            : `z='1+0.08*(on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+        filterParts.push(
+          `[${idx}:v]scale=${upW}:${upH}:force_original_aspect_ratio=increase:flags=lanczos,` +
+            `crop=${upW}:${upH},` +
+            `zoompan=${zpExpr}:d=${frames}:s=${width}x${boxH}:fps=${fps},` +
+            `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,` +
+            `format=yuv420p,setsar=1[${tag}]`
+        );
+      } else {
+        filterParts.push(
+          `[${idx}:v]scale=${width}:-2:force_original_aspect_ratio=decrease,` +
+            `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,` +
+            `fps=${fps},format=yuv420p,setsar=1[${tag}]`
+        );
+      }
     } else if (isImage(inp)) {
-      // 3x supersampling + varied cinematic camera motion per shot (zero jitter)
-      const upW = width * 3;
-      const upH = height * 3;
+      // 2x-3x supersampling + varied cinematic camera motion per shot (zero jitter, fast on 5+ min videos)
+      const ss = frames > 400 ? 2 : 3;
+      const upW = width * ss;
+      const upH = height * ss;
       const motion = motionPool[idx % motionPool.length];
       let zpExpr;
       if (motion === "push-in") {
@@ -444,28 +506,28 @@ function buildCommand(args) {
     currentV = "vanim";
   }
 
-  // 6. Typography & overlays
-  const scaleK = width / 1080;
+  // 6. Typography & overlays (adapts to both 9:16 reel and 16:9 full video)
+  const scaleK = Math.min(width, height) / 1080;
   const drawFilters = [];
   const fontOpt = (fp) => (fp ? `fontfile='${fp}':` : "");
 
   if (args.template === "fullbleed-montage") {
-    const titleEnable = args.voice ? ":enable='between(t,0.3,4.2)'" : "";
+    const titleEnable = args.voice ? ":enable='between(t,0.3,4.8)'" : "";
     if (args.title) {
-      const fsize = Math.round(66 * scaleK);
+      const fsize = Math.round((isLandscape ? 72 : 66) * scaleK);
       const padB = Math.round(20 * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(serifBold)}text='${escapeText(args.title)}':` +
-          `fontsize=${fsize}:fontcolor=${theme.pillFg}:x=(w-text_w)/2:y=h*0.36:` +
+          `fontsize=${fsize}:fontcolor=${theme.pillFg}:x=(w-text_w)/2:y=${isLandscape ? "h*0.38" : "h*0.36"}:` +
           `box=1:boxcolor=${theme.pillBg}:boxborderw=${padB}${titleEnable}`
       );
     }
     if (args.subtitle) {
-      const fsize = Math.round(42 * scaleK);
+      const fsize = Math.round((isLandscape ? 46 : 42) * scaleK);
       const padB = Math.round(16 * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(serifReg)}text='${escapeText(args.subtitle)}':` +
-          `fontsize=${fsize}:fontcolor=${theme.subFg}:x=(w-text_w)/2:y=h*0.44:` +
+          `fontsize=${fsize}:fontcolor=${theme.subFg}:x=(w-text_w)/2:y=${isLandscape ? "h*0.49" : "h*0.44"}:` +
           `box=1:boxcolor=${theme.subBg}:boxborderw=${padB}${titleEnable}`
       );
     }
@@ -484,7 +546,7 @@ function buildCommand(args) {
           `fontsize=${fsize}:fontcolor=${theme.barSub}:x=(w-text_w)/2:y=h*0.21`
       );
     }
-    if (args.cta) {
+    if (args.cta && args.cta.toLowerCase() !== "none") {
       const fsize = Math.round(40 * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(serifReg)}text='${escapeText(args.cta)}':` +
@@ -492,20 +554,21 @@ function buildCommand(args) {
       );
     }
   } else if (args.template === "mood-edit") {
+    const titleEnable = args.voice && isLandscape ? ":enable='between(t,0.3,4.8)'" : "";
     if (args.title) {
-      const fsize = Math.round(44 * scaleK);
+      const fsize = Math.round((isLandscape ? 54 : 44) * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(sansFont)}text='${escapeText(args.title)}':` +
-          `fontsize=${fsize}:fontcolor=white@0.95:x=(w-text_w)/2:y=h*0.33:` +
-          `shadowcolor=black@0.65:shadowx=2:shadowy=2`
+          `fontsize=${fsize}:fontcolor=white@0.95:x=(w-text_w)/2:y=${isLandscape ? "h*0.40" : "h*0.33"}:` +
+          `shadowcolor=black@0.65:shadowx=2:shadowy=2${titleEnable}`
       );
     }
     if (args.subtitle) {
-      const fsize = Math.round(34 * scaleK);
+      const fsize = Math.round((isLandscape ? 38 : 34) * scaleK);
       drawFilters.push(
         `drawtext=${fontOpt(sansFont)}text='${escapeText(args.subtitle)}':` +
-          `fontsize=${fsize}:fontcolor=#F0E6D2@0.90:x=(w-text_w)/2:y=h*0.38:` +
-          `shadowcolor=black@0.65:shadowx=2:shadowy=2`
+          `fontsize=${fsize}:fontcolor=#F0E6D2@0.90:x=(w-text_w)/2:y=${isLandscape ? "h*0.48" : "h*0.38"}:` +
+          `shadowcolor=black@0.65:shadowx=2:shadowy=2${titleEnable}`
       );
     }
   }
@@ -514,7 +577,7 @@ function buildCommand(args) {
     const fsize = Math.round(30 * scaleK);
     drawFilters.push(
       `drawtext=${fontOpt(serifBold)}text='${escapeText(args.watermark)}':` +
-        `fontsize=${fsize}:fontcolor=white@0.80:x=(w-text_w)/2:y=h*0.86:` +
+        `fontsize=${fsize}:fontcolor=white@0.80:x=(w-text_w)/2:y=${isLandscape ? "h*0.92" : "h*0.86"}:` +
         `shadowcolor=black@0.5:shadowx=1:shadowy=1`
     );
   }
@@ -657,7 +720,7 @@ function main() {
 
   fs.mkdirSync(path.dirname(path.resolve(args.output)), { recursive: true });
   console.log(
-    `Rendering ${args.output} (${args.template}, theme=${args._resolvedTheme}, seed=${args._resolvedSeed}, ${args.duration}s, ${args.resolution})...`
+    `Rendering ${args.output} (${args.format} ${args.resolution}, ${args.template}, theme=${args._resolvedTheme}, seed=${args._resolvedSeed}, ${args._resolvedDuration}s)...`
   );
   const res = spawnSync("ffmpeg", cmdArgs, { stdio: "inherit" });
   if (res.status !== 0) {
