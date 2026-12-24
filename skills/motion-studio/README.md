@@ -18,7 +18,21 @@ motion-studio/
 
 ## How to Use
 
-### 1. Install the Skill
+### Option 1: Share via GitHub Link (Quickest)
+
+If your AI agent has internet access, click the copy button on the block below and paste it into chat:
+
+```text
+Read this skill and follow it: https://raw.githubusercontent.com/msrnayeem/agent-skills/main/skills/motion-studio/SKILL.md
+```
+
+Benchmark prompts link:
+
+```text
+https://github.com/msrnayeem/agent-skills/blob/main/skills/motion-studio/prompts/benchmark-prompts.md
+```
+
+### Option 2: Install the Skill Locally
 
 Copy the `motion-studio/` folder into either:
 
