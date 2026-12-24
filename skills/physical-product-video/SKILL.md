@@ -33,11 +33,17 @@ Turn real photos of a **physical product** into a polished **Problem → Solutio
    - **Noisy, harsh background, or awkward crop:** use `image-generator` to cleanly outpaint/extend the background or place the product in a clean studio frame while strictly keeping the product itself unchanged.
    - Show/tell the user which images were upscaled (old size → new size) and confirm they look sharp before moving on.
 
-### Step 2: Ask for the Script (Hard Gate)
+### Step 2: Audience, Problem & Script Gate (Save `scripts.md`)
 
-**Stop and ask the user for the script** before generating scene images.
+**Do NOT generate scene images yet.** Before asking the user to pick a script, proactively research/analyze the product photos and:
 
-If the user has a script, map it cleanly. If they don't, offer a concise draft built around this proven **25–35s physical product arc**:
+1. **Suggest Target Audiences & Core Issues/Problems:**
+   - Propose **2–3 specific target audiences** (who feels the pain most strongly) and the **exact daily issue/problem** each one faces.
+   - **Always make one clear recommendation** (marked `Recommended`) and briefly explain *why* it converts best on video.
+2. **Draft Multiple Script Options & Save to `scripts.md`:**
+   - Ask if the user already has a script—and **in the meantime**, write **3 distinct script options** (e.g., *Pain-First / Relatable*, *Before-After Demo*, *Fast 3-Step How-To*) tailored to the recommended audience & problem.
+   - Save the audience/problem analysis, your recommendation, and all 3 scripts into a clean Markdown file: **`scripts.md`** (and share it with the user to review, edit, or replace with their own).
+   - Structure every script around this proven **25–35s physical product arc**:
 
 | Beat | Timing | Purpose |
 | :--- | :--- | :--- |
@@ -46,12 +52,12 @@ If the user has a script, map it cleanly. If they don't, offer a concise draft b
 | **3. How to Use (Steps 1–3)** | `10–27s` | 2–4 concrete physical actions (`Step 1 → Step 2 → Step 3`) with visual focus and short callouts. |
 | **4. Result & CTA** | `27–32s` | Finished payoff shot + product name, key benefit, price/link/handle held still for `2–3s`. |
 
-Also confirm:
-- **Audio choice:** voiceover provided by user / silent with captions + music & SFX / specific mood.
-- **Language:** caption language (default: match the user's script).
-
-Once approved, write a **Scene-by-Scene Shot List** table:
-`Scene # | Start–End | Script Line / Caption | Visual Source (Real / Generated / Composite) | Camera Motion & Transition | SFX`
+3. **Confirm Before Moving On:**
+   - Ask the user to pick one script from `scripts.md` (or share their own edits), plus:
+     - **Audio choice:** voiceover provided by user / silent with captions + music & SFX / specific mood.
+     - **Language:** caption language (default: match the chosen script).
+4. Once approved, write a **Scene-by-Scene Shot List** table:
+   `Scene # | Start–End | Script Line / Caption | Visual Source (Real / Generated / Composite) | Camera Motion & Transition | SFX`
 
 ### Step 3: Generate Multiple Consistent Scenes
 
