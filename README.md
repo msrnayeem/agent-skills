@@ -7,6 +7,7 @@ Reusable AI agent skills ready to use across projects and machines.
 | Skill | Description |
 | :--- | :--- |
 | [`cozy-ambient-shorts`](./skills/cozy-ambient-shorts/SKILL.md) | Create cozy, aesthetic, fantasy/fandom ambient ASMR YouTube Shorts (9:16 vertical, 15–35s) with Node.js + FFmpeg rendering templates, safe-zone typography, and layered ASMR audio. |
+| [`motion-studio`](./skills/motion-studio/SKILL.md) | Code-driven short film workflow (three.js, Blender, HTML motion, physics, sound) with deterministic rendering, look-dev loops, motion checks, FFmpeg export, and 18 benchmark prompts. |
 
 ## Usage
 
